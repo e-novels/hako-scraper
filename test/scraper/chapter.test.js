@@ -93,6 +93,29 @@ module.exports = async function runChapterTests() {
   assert.equal(parsedFallback.chapter_name, 'Hồi 1: Khởi Đầu', 'chapter_name fallback should work')
   assert.equal(parsedFallback.chapter_number, 1, 'chapter_number should fallback to 1')
 
+  // 3b. Test multiple <img> tags inside a single <p> (e.g. illustration chapters)
+  const multiImageHtml = `
+    <!doctype html>
+    <html>
+    <head>
+      <link rel="canonical" href="https://docln.sbs/truyen/25599-test/c421839-anh-minh-hoa-toan-tap">
+    </head>
+    <body>
+      <div class="title-top"><h4>Ảnh minh họa toàn tập</h4></div>
+      <div id="chapter-content">
+        <p id="1"><img src="https://i2.hako.vip/ln/chapters/illusts/421839/img1.jpg"><img src="https://i2.hako.vip/ln/chapters/illusts/421839/img2.jpg"><img src="https://i2.hako.vip/ln/chapters/illusts/421839/img3.jpg"></p>
+      </div>
+    </body>
+    </html>
+  `
+  const parsedMultiImg = parseChapterHtml(multiImageHtml, '/truyen/25599-test/c421839-anh-minh-hoa-toan-tap')
+  assert.equal(parsedMultiImg.content.length, 3, 'All images inside a single <p> must be extracted')
+  assert.deepEqual(parsedMultiImg.content, [
+    '@{https://i2.hako.vip/ln/chapters/illusts/421839/img1.jpg}',
+    '@{https://i2.hako.vip/ln/chapters/illusts/421839/img2.jpg}',
+    '@{https://i2.hako.vip/ln/chapters/illusts/421839/img3.jpg}'
+  ])
+
   // 4. Test convertChapterImagesToBase64
   if (typeof convertChapterImagesToBase64 === 'function') {
     const inputParagraphs = [

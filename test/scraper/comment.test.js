@@ -105,5 +105,60 @@ module.exports = async function runCommentTests() {
   assert.ok(commentsRes.data)
   assert.ok(postedPayloads.some(body => body.includes('"method":"toggle"')))
 
+  // 5. Test chapter with explicit (0) comments returns totalItems = 0 and totalPages = 1
+  const zeroCommentChapterHtml = `
+    <html>
+      <head><meta name="csrf-token" content="CSRF_ZERO"></head>
+      <body>
+        <span class="sect-title tab-title">Bình luận <span class="comments-count">(0)</span></span>
+      </body>
+    </html>
+  `
+  resetExtensionApiForTest()
+  initExtensionApi({
+    version: '1.0.0',
+    extension: { id: 'test-comment-zero' },
+    logger: { info: async () => {}, warn: async () => {}, error: async () => {} },
+    network: {
+      fetchText: async () => zeroCommentChapterHtml,
+      fetchJson: async () => ({ status: 'success', html: '<div class="ln-comment-page"></div>' }),
+      fetchDataUrl: async () => ''
+    },
+    storage: { get: async () => null, set: async () => {}, remove: async () => {}, createAssetUrl: async () => null }
+  })
+  const zeroRes = await fetchComments({
+    bookRef: 'truyen/25599-test',
+    commentTarget: 'chapter',
+    targetRef: 'truyen/25599-test/c421839-anh-minh-hoa-toan-tap',
+    page: 1
+  })
+  assert.equal(zeroRes.data.length, 0)
+  assert.equal(zeroRes.pagination.totalItems, 0, 'Explicit (0) comments must yield totalItems: 0')
+  assert.equal(zeroRes.pagination.totalPages, 1, 'totalPages must be at least 1 even when totalItems is 0')
+  assert.equal(zeroRes.pagination.hasNextPage, false)
+
+  // 6. Test omitting .comments-count leaves totalItems undefined
+  resetExtensionApiForTest()
+  initExtensionApi({
+    version: '1.0.0',
+    extension: { id: 'test-comment-no-count' },
+    logger: { info: async () => {}, warn: async () => {}, error: async () => {} },
+    network: {
+      fetchText: async () => '<html><head><meta name="csrf-token" content="CSRF_FB"></head><body></body></html>',
+      fetchJson: async () => ({ status: 'success', html: sampleHtml }),
+      fetchDataUrl: async () => ''
+    },
+    storage: { get: async () => null, set: async () => {}, remove: async () => {}, createAssetUrl: async () => null }
+  })
+  const fallbackTotalRes = await fetchComments({
+    bookRef: 'truyen/100-test',
+    commentTarget: 'chapter',
+    targetRef: 'truyen/100-test/c500-chuong-1',
+    page: 1
+  })
+  assert.equal(fallbackTotalRes.data.length, 2)
+  assert.equal(fallbackTotalRes.pagination.totalItems, undefined)
+  assert.equal(fallbackTotalRes.pagination.totalPages, undefined)
+
   console.log('[Test Scraper Comment] All comment unit tests passed! 🚀')
 }

@@ -1,14 +1,46 @@
-import { network } from '../utilities'
+import { getNetwork, network } from '../utilities'
 import { BASE_URL, doclnClient } from './client'
 
 const IMAGE_ACCEPT_HEADERS: Record<string, string> = {
   Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
 }
 
+function isAssetUrl(value: unknown): boolean {
+  return typeof value === 'string' && (value.startsWith('novel-ext:') || value.startsWith('novel-media:'))
+}
+
+function isDataUrl(value: unknown): boolean {
+  return typeof value === 'string' && value.startsWith('data:')
+}
+
+function isHostFetchAssetUrlAvailable(): boolean {
+  try {
+    return typeof getNetwork().fetchAssetUrl === 'function'
+  } catch {
+    return false
+  }
+}
+
+function isUnsupportedAssetUrlError(err: unknown): boolean {
+  const message = String((err as { message?: unknown })?.message ?? err ?? '').toLowerCase()
+  return (
+    message.includes('not a function') ||
+    message.includes('not implemented') ||
+    message.includes('unsupported channel') ||
+    message.includes('unknown channel') ||
+    message.includes('no handler registered')
+  )
+}
+
 export function toArchiveImageUrl(url: string): string {
   if (!url) return ''
   const trimmed = url.trim()
-  if (!trimmed || trimmed.startsWith('data:') || /^https?:\/\/web\.archive\.org\//i.test(trimmed)) {
+  if (
+    !trimmed ||
+    isDataUrl(trimmed) ||
+    isAssetUrl(trimmed) ||
+    /^https?:\/\/web\.archive\.org\//i.test(trimmed)
+  ) {
     return trimmed
   }
   return `https://web.archive.org/web/20210609011352im_/${trimmed}`
@@ -17,7 +49,7 @@ export function toArchiveImageUrl(url: string): string {
 export function normalizeImageUrl(imageUrl: string, baseUrl = BASE_URL): string {
   const normalizedUrl = (imageUrl || '').trim()
   if (!normalizedUrl) return ''
-  if (normalizedUrl.startsWith('data:')) {
+  if (isDataUrl(normalizedUrl) || isAssetUrl(normalizedUrl)) {
     return normalizedUrl
   }
   if (normalizedUrl.startsWith('//')) {
@@ -53,7 +85,12 @@ export function resolveUrl(urlStr: string, baseUrl = BASE_URL): string {
 export function toProxyImageUrl(url: string, baseUrl = BASE_URL): string {
   if (!url) return ''
   const trimmed = url.trim()
-  if (!trimmed || trimmed.startsWith('data:') || /^https?:\/\/(?:images\.weserv\.nl|web\.archive\.org)\//i.test(trimmed)) {
+  if (
+    !trimmed ||
+    isDataUrl(trimmed) ||
+    isAssetUrl(trimmed) ||
+    /^https?:\/\/(?:images\.weserv\.nl|web\.archive\.org)\//i.test(trimmed)
+  ) {
     return trimmed
   }
   try {
@@ -100,81 +137,111 @@ export function firstImage(fragment: string, baseUrl = BASE_URL): string {
   return ''
 }
 
-export async function fetchImageAsDataUrl(imageUrl: string, baseUrl = BASE_URL): Promise<string> {
-  const trimmed = (imageUrl || '').trim()
-  if (!trimmed || trimmed.startsWith('data:')) return trimmed
-
-  const normalizedUrl = normalizeImageUrl(trimmed, baseUrl)
-
-  // Nếu là link web.archive.org, tải trực tiếp bằng network.fetchDataUrl với clean headers
-  if (/^https?:\/\/web\.archive\.org\//i.test(normalizedUrl)) {
-    try {
-      const archiveDataUrl = await network.fetchDataUrl(normalizedUrl, {
-        headers: IMAGE_ACCEPT_HEADERS,
-        credentials: 'omit'
-      })
-      if (typeof archiveDataUrl === 'string' && archiveDataUrl.startsWith('data:')) {
-        return archiveDataUrl
+async function tryFetchCandidate(
+  url: string,
+  mode: 'asset' | 'data',
+  useDoclnClient: boolean
+): Promise<{ value: string | null; unsupportedAsset: boolean }> {
+  try {
+    if (mode === 'asset') {
+      const assetUrl = useDoclnClient
+        ? await doclnClient.fetchAssetUrl(url, IMAGE_ACCEPT_HEADERS)
+        : await network.fetchAssetUrl(url, {
+            headers: IMAGE_ACCEPT_HEADERS,
+            credentials: 'omit'
+          })
+      if (isAssetUrl(assetUrl)) {
+        return { value: assetUrl, unsupportedAsset: false }
       }
-    } catch {
-      // ignore
+      return { value: null, unsupportedAsset: false }
     }
-    return normalizedUrl
+
+    const dataUrl = useDoclnClient
+      ? await doclnClient.fetchDataUrl(url, IMAGE_ACCEPT_HEADERS)
+      : await network.fetchDataUrl(url, {
+          headers: IMAGE_ACCEPT_HEADERS,
+          credentials: 'omit'
+        })
+    if (isDataUrl(dataUrl)) {
+      return { value: dataUrl, unsupportedAsset: false }
+    }
+    return { value: null, unsupportedAsset: false }
+  } catch (err) {
+    return {
+      value: null,
+      unsupportedAsset: mode === 'asset' && isUnsupportedAssetUrlError(err)
+    }
+  }
+}
+
+async function fetchImageCandidates(
+  normalizedUrl: string,
+  trimmed: string,
+  baseUrl: string,
+  mode: 'asset' | 'data'
+): Promise<{ value: string | null; unsupportedAsset: boolean }> {
+  // Nếu là link web.archive.org, tải trực tiếp với clean headers (không gửi Referer/Cookie Hako)
+  if (/^https?:\/\/web\.archive\.org\//i.test(normalizedUrl)) {
+    return tryFetchCandidate(normalizedUrl, mode, false)
   }
 
   const proxyUrl = toProxyImageUrl(normalizedUrl, baseUrl)
 
   // 1. Thử tải qua Weserv CDN proxy
   if (proxyUrl && proxyUrl !== normalizedUrl) {
-    try {
-      const dataUrl = await doclnClient.fetchDataUrl(proxyUrl, IMAGE_ACCEPT_HEADERS)
-      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:')) {
-        return dataUrl
-      }
-    } catch {
-      // Bỏ qua lỗi weserv proxy
-    }
+    const res = await tryFetchCandidate(proxyUrl, mode, true)
+    if (res.value || res.unsupportedAsset) return res
   }
 
   // 2. Thử tải trực tiếp từ link normalized
-  try {
-    const fallbackDataUrl = await doclnClient.fetchDataUrl(normalizedUrl, IMAGE_ACCEPT_HEADERS)
-    if (typeof fallbackDataUrl === 'string' && fallbackDataUrl.startsWith('data:')) {
-      return fallbackDataUrl
-    }
-  } catch {
-    // 3. Thử tải từ link trimmed nếu khác normalized
-    if (normalizedUrl !== trimmed) {
-      try {
-        const originalDataUrl = await doclnClient.fetchDataUrl(trimmed, IMAGE_ACCEPT_HEADERS)
-        if (typeof originalDataUrl === 'string' && originalDataUrl.startsWith('data:')) {
-          return originalDataUrl
-        }
-      } catch {
-        // ignore
-      }
-    }
+  {
+    const res = await tryFetchCandidate(normalizedUrl, mode, true)
+    if (res.value || res.unsupportedAsset) return res
+  }
+
+  // 3. Thử tải từ link trimmed nếu khác normalized
+  if (normalizedUrl !== trimmed) {
+    const res = await tryFetchCandidate(trimmed, mode, true)
+    if (res.value || res.unsupportedAsset) return res
   }
 
   // 4. Fallback Web Archive
-  try {
-    const archiveUrl = toArchiveImageUrl(normalizedUrl)
-    if (archiveUrl && archiveUrl !== normalizedUrl) {
-      const archiveDataUrl = await network.fetchDataUrl(archiveUrl, {
-        headers: IMAGE_ACCEPT_HEADERS,
-        credentials: 'omit'
-      })
-      if (typeof archiveDataUrl === 'string' && archiveDataUrl.startsWith('data:')) {
-        return archiveDataUrl
-      }
-      return archiveUrl
+  const archiveUrl = toArchiveImageUrl(normalizedUrl)
+  if (archiveUrl && archiveUrl !== normalizedUrl) {
+    const res = await tryFetchCandidate(archiveUrl, mode, false)
+    if (res.value || res.unsupportedAsset) return res
+  }
+
+  return { value: null, unsupportedAsset: false }
+}
+
+export async function fetchImageAsAssetUrl(imageUrl: string, baseUrl = BASE_URL): Promise<string> {
+  const trimmed = (imageUrl || '').trim()
+  if (!trimmed || isDataUrl(trimmed) || isAssetUrl(trimmed)) return trimmed
+
+  const normalizedUrl = normalizeImageUrl(trimmed, baseUrl)
+
+  // Prefer extension-storage asset URL (novel-ext://...) when supported by host runtime
+  if (isHostFetchAssetUrlAvailable()) {
+    const assetResult = await fetchImageCandidates(normalizedUrl, trimmed, baseUrl, 'asset')
+    if (assetResult.value) {
+      return assetResult.value
     }
-  } catch {
-    // ignore
+    if (!assetResult.unsupportedAsset) {
+      return normalizedUrl
+    }
+  }
+
+  // Fallback to base64 data URL only when fetchAssetUrl is unavailable on host runtime
+  const dataResult = await fetchImageCandidates(normalizedUrl, trimmed, baseUrl, 'data')
+  if (dataResult.value) {
+    return dataResult.value
   }
 
   return normalizedUrl
 }
+
+export const fetchImageAsDataUrl = fetchImageAsAssetUrl
 
 export async function proxyBookImages<T extends { book_image?: string }>(
   items: T[],
@@ -190,7 +257,7 @@ export async function proxyBookImages<T extends { book_image?: string }>(
       const index = nextIndex
       nextIndex += 1
       if (result[index].book_image) {
-        result[index].book_image = await fetchImageAsDataUrl(result[index].book_image!, baseUrl)
+        result[index].book_image = await fetchImageAsAssetUrl(result[index].book_image!, baseUrl)
       }
     }
   }

@@ -14,11 +14,11 @@ export { parseBookDetailHtml, fetchBookDetail, resolveBookUrl, resolveBookRating
 export { convertChapterImagesToBase64, parseChapterHtml, fetchChapter, resolveChapterUrl, parseHakoDate, parseChapterNameFromDoc } from './chapter'
 export { parseReviewsHtml, fetchReviews } from './rating'
 export { parseCommentGroupHtml, fetchComments, parseTotalCommentsFromHtml } from './comment'
-export { parseSearchResultsHtml, executeSearch, getFilterOptions } from './search'
+export { HAKO_CATEGORIES, parseCategoriesFromHtml, parseSearchResultsHtml, executeSearch, getFilterOptions } from './search'
 export { login, checkConnection, fetchCsrfToken as fetchAuthCsrfToken, extractCsrfToken, parseConnectionState, loginAndCheckConnection, clearSession, ensureAuthenticatedSession } from './auth'
 export { ensureChapterCommentState, getLivewireSnapshot, parseToggleSetting } from './livewire'
 export { fetchDownloadContent } from './download'
-export { resolveUrl, normalizeImageUrl, toProxyImageUrl, wrapWeservUrl, toArchiveImageUrl, firstImage, fetchImageAsDataUrl, proxyBookImages } from './image'
+export { resolveUrl, normalizeImageUrl, toProxyImageUrl, wrapWeservUrl, toArchiveImageUrl, firstImage, fetchImageAsAssetUrl, fetchImageAsDataUrl, proxyBookImages } from './image'
 
 export async function activateScraper(novel: NovelExtensionApi): Promise<void> {
   await novel.scraper.register({

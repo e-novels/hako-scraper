@@ -210,14 +210,16 @@ export async function fetchRepliesForComment(
   parentComment.total_reply = parentComment.replies.length
 }
 
-export function parseTotalCommentsFromHtml(html: string): number {
-  if (!html || !html.trim()) return 0
+function extractTotalCommentsFromHtml(html: string): number | undefined {
+  if (!html || !html.trim()) return undefined
   try {
     const { document } = parseHTML(html)
     const countEl = document.querySelector('.comments-count')
     if (countEl && countEl.textContent) {
-      const parsed = parseInteger(countEl.textContent)
-      if (parsed > 0) return parsed
+      const text = countEl.textContent.trim()
+      if (/\d/.test(text)) {
+        return parseInteger(text)
+      }
     }
   } catch {}
 
@@ -226,7 +228,11 @@ export function parseTotalCommentsFromHtml(html: string): number {
   if (match && match[1]) {
     return parseInteger(match[1])
   }
-  return 0
+  return undefined
+}
+
+export function parseTotalCommentsFromHtml(html: string): number {
+  return extractTotalCommentsFromHtml(html) ?? 0
 }
 
 export async function fetchComments(request: ScraperBookDetailRequest): Promise<ScraperCommentsPage> {
@@ -274,8 +280,7 @@ export async function fetchComments(request: ScraperBookDetailRequest): Promise<
 
   let totalCommentsCount: number | undefined
   if (pageHtml) {
-    const count = parseTotalCommentsFromHtml(pageHtml)
-    if (count > 0) totalCommentsCount = count
+    totalCommentsCount = extractTotalCommentsFromHtml(pageHtml)
   }
 
   const refererUrl = `${BASE_URL}${targetPath}`
@@ -304,12 +309,17 @@ export async function fetchComments(request: ScraperBookDetailRequest): Promise<
       )
       if (resp && resp.status === 'success' && resp.html) {
         const replies = parseCommentGroupHtml(resp.html, typeId)
+        const remaining = typeof resp.remaining === 'number' && resp.remaining > 0 ? resp.remaining : 0
+        const replyPageSize = replies.length || 10
+        const totalReplyItems = (page - 1) * 10 + replies.length + remaining
         return {
           data: replies,
           pagination: {
             page,
-            pageSize: replies.length || 10,
-            hasNextPage: Boolean(resp.remaining && resp.remaining > 0)
+            pageSize: replyPageSize,
+            totalItems: totalReplyItems,
+            totalPages: Math.max(1, Math.ceil(totalReplyItems / replyPageSize)),
+            hasNextPage: remaining > 0
           }
         }
       }
@@ -318,7 +328,13 @@ export async function fetchComments(request: ScraperBookDetailRequest): Promise<
     }
     return {
       data: [],
-      pagination: { page, pageSize: 10, hasNextPage: false }
+      pagination: {
+        page,
+        pageSize: 10,
+        totalItems: page === 1 ? 0 : (page - 1) * 10,
+        totalPages: page,
+        hasNextPage: false
+      }
     }
   }
 
@@ -411,7 +427,7 @@ export async function fetchComments(request: ScraperBookDetailRequest): Promise<
     hasNextPage,
     ...(totalCommentsCount !== undefined ? {
       totalItems: totalCommentsCount,
-      totalPages: Math.ceil(totalCommentsCount / pageSize)
+      totalPages: Math.max(1, Math.ceil(totalCommentsCount / pageSize))
     } : {})
   }
 

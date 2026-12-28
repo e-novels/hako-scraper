@@ -6,24 +6,27 @@ function normalizeParagraph(value: string | null): string {
 }
 
 /**
- * Extract image URL from an element, returning it wrapped as `@{imageUrl}`.
- * Returns null if no image is found.
+ * Extract all image URLs from an element, returning them wrapped as `@{imageUrl}`.
  */
-function extractImageEntry(element: Element): string | null {
-  const image = element.querySelector('img')
-  if (!image) return null
+function extractImageEntries(element: Element): string[] {
+  const images = Array.from(element.querySelectorAll('img'))
+  if (images.length === 0) return []
 
-  const rawSource = (
-    image.getAttribute('src') ||
-    image.getAttribute('data-src') ||
-    image.getAttribute('data-original') ||
-    image.getAttribute('data-bg') ||
-    ''
-  ).trim()
-  if (!rawSource) return null
+  const entries: string[] = []
+  for (const image of images) {
+    const rawSource = (
+      image.getAttribute('src') ||
+      image.getAttribute('data-src') ||
+      image.getAttribute('data-original') ||
+      image.getAttribute('data-bg') ||
+      ''
+    ).trim()
+    if (!rawSource) continue
 
-  const source = normalizeImageUrl(rawSource)
-  return `@{${source}}`
+    const source = normalizeImageUrl(rawSource)
+    entries.push(`@{${source}}`)
+  }
+  return entries
 }
 
 /**
@@ -33,7 +36,7 @@ function extractImageEntry(element: Element): string | null {
  * - `!{noteContent}` for notes
  * - plain text for regular paragraphs
  *
- * A paragraph may produce multiple entries if it contains note markers.
+ * A paragraph may produce multiple entries if it contains multiple images or note markers.
  */
 function extractParagraphEntries(
   element: Element,
@@ -41,13 +44,13 @@ function extractParagraphEntries(
 ): string[] {
   const entries: string[] = []
 
-  const imageEntry = extractImageEntry(element)
+  const imageEntries = extractImageEntries(element)
   const text = normalizeParagraph(element.textContent)
 
-  if (imageEntry) {
-    entries.push(imageEntry)
-    // If there's also text alongside the image (rare), add it separately
-    if (text) entries.push(text)
+  if (imageEntries.length > 0) {
+    entries.push(...imageEntries)
+    // If there's also text alongside the images (rare), add it separately
+    if (text) entries.push(...splitTextWithNotes(text, notesMap))
     return entries
   }
 
@@ -161,6 +164,11 @@ export function extractArticleParagraphs(
     .filter(Boolean)
 
   if (paragraphs.length > 0) return paragraphs
+
+  const directImages = extractImageEntries(content).filter(
+    entry => !entry.includes('/chapter-banners/')
+  )
+  if (directImages.length > 0) return directImages
 
   for (const lineBreak of content.querySelectorAll('br')) {
     lineBreak.replaceWith(document.createTextNode('\n'))

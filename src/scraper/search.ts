@@ -2,7 +2,7 @@ import { parseHTML } from 'linkedom'
 import { logger } from '../utilities'
 import { saveBookSlug } from './bookDetail'
 import { BASE_URL, doclnClient } from './client'
-import { fetchImageAsDataUrl, proxyBookImages, resolveUrl } from './image'
+import { proxyBookImages, resolveUrl } from './image'
 
 
 export const HAKO_CATEGORIES: Array<{ label: string; value: string }> = [
@@ -85,20 +85,13 @@ export function parseCategoriesFromHtml(html: string): Array<{ label: string; va
     const options: Array<{ label: string; value: string }> = []
     const seenValues = new Set<string>()
 
-    const elements = document.querySelectorAll('.genre_label, [data-genre-id], .search-advance input[type="checkbox"], .search-advance_genre, .search-advance option')
+    const elements = document.querySelectorAll(
+      '.search-gerne .genre_label[data-genre-id], .genre_label[data-genre-id], .search-advance_genre[data-genre-id], .search-advance_genre[data-id], .search-gerne [data-genre-id]'
+    )
     elements.forEach(el => {
-      const val = el.getAttribute('value') || el.getAttribute('data-genre-id') || el.getAttribute('data-id')
-      let text = el.textContent?.trim() || ''
-      if (el.tagName.toLowerCase() === 'input') {
-        const id = el.getAttribute('id')
-        if (id) {
-          const labelEl = document.querySelector(`label[for="${id}"]`)
-          if (labelEl) text = labelEl.textContent?.trim() || text
-        }
-        if (!text && el.parentElement) {
-          text = el.parentElement.textContent?.trim() || ''
-        }
-      }
+      const val = (el.getAttribute('data-genre-id') || el.getAttribute('data-id') || el.getAttribute('value') || '').trim()
+      const nameEl = el.querySelector('.gerne-name, .genre-name')
+      const text = (nameEl?.textContent || el.textContent || '').replace(/\s+/g, ' ').trim()
       if (val && text && !seenValues.has(val)) {
         seenValues.add(val)
         options.push({ label: text, value: val })
@@ -241,6 +234,7 @@ export async function executeSearch(
   url.searchParams.set('selectgenres', formatFilterParam(filters.selectgenres))
   url.searchParams.set('rejectgenres', formatFilterParam(filters.rejectgenres))
   url.searchParams.set('status', formatFilterParam(filters.status) || '0')
+  url.searchParams.set('seriestype', formatFilterParam(filters.seriestype) || '0')
   const sapxepVal = formatFilterParam(filters.sapxep)
   url.searchParams.set('sapxep', (sapxepVal === 'az' || sapxepVal === 'default') ? '' : sapxepVal)
   url.searchParams.set('page', String(page))

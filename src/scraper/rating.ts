@@ -3,7 +3,7 @@ import { logger } from '../utilities'
 import { resolveBookRatingUrl } from './bookDetail'
 import { parseHakoDate } from './chapter'
 import { doclnClient } from './client'
-import { fetchImageAsDataUrl, resolveUrl } from './image'
+import { fetchImageAsAssetUrl, resolveUrl } from './image'
 
 
 export function parseReviewsHtml(html: string): ScraperReview[] {
@@ -89,7 +89,7 @@ export async function fetchReviews(bookRef: string): Promise<ScraperReview[]> {
     reviews.map(async review => {
       if (review.avatar) {
         try {
-          review.avatar = await fetchImageAsDataUrl(review.avatar)
+          review.avatar = await fetchImageAsAssetUrl(review.avatar)
         } catch {
           // ignore avatar fetch errors
         }

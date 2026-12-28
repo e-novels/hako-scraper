@@ -2,7 +2,7 @@ import { parseHTML } from 'linkedom'
 import { logger } from '../utilities'
 import { parseHakoDate, parseInteger } from './chapter'
 import { doclnClient } from './client'
-import { fetchImageAsDataUrl, firstImage, resolveUrl } from './image'
+import { fetchImageAsAssetUrl, firstImage, resolveUrl } from './image'
 
 const bookSlugMap = new Map<string, string>()
 
@@ -383,7 +383,7 @@ export async function fetchBookDetail(bookRef: string): Promise<ScraperBookDetai
   const html = await doclnClient.fetchText(targetPath)
   const detail = parseBookDetailHtml(html, bookRef)
   if (detail.book_image) {
-    detail.book_image = await fetchImageAsDataUrl(detail.book_image)
+    detail.book_image = await fetchImageAsAssetUrl(detail.book_image)
   }
   return detail
 }
